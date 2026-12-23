@@ -11,6 +11,7 @@ See it live: https://firelordray.github.io/lobo-night-count/
 - Count by the pound, order by the case. If it does not know how many make one, it leaves the item out and says so.
 - Anything not counted is named, never guessed.
 - Mark an order as placed and it will not be ordered twice. The next night it asks if the order came in.
+- Gives you a real Excel file with the count, order, prep list and every saved night. The app builds it itself, no library.
 - Opens with no signal, for the walk-in. Add it to your home screen.
 - Counts are saved on the phone and are never sent anywhere. One phone per count for now.
 

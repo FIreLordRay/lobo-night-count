@@ -1,5 +1,6 @@
 """Drives index.html in headless Chrome the way a closing shift would. Run: python check_night_count.py"""
-import pathlib, re, subprocess, sys, tempfile
+import base64, datetime, io, pathlib, re, subprocess, sys, tempfile, zipfile
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
 PAGE = (pathlib.Path(__file__).parent / "index.html").read_text(encoding="utf-8")
@@ -76,7 +77,37 @@ btn('came').click(); is(row('Shredded mozz').innerText.includes('8 cases'),'mark
 def NEXT(night): return "{items:[{id:1,n:'Mozz',area:'Walk-in',unit:'case',par:8,sup:'Dairy'},{id:2,n:'Milk',area:'Walk-in',unit:'case',par:3,sup:'Dairy'}],counts:{1:3,2:1},start:Date.now(),nights:[],coming:[{sup:'Dairy',night:" + night + ",lines:[{n:'Mozz',q:4,unit:'case'}]}]}"
 def store(js): return "localStorage.setItem('night-count'," + js + ");"
 ONE = "{items:[{id:1,n:'Pie',area:'Line',unit:'each',par:4,sup:'Us'}],counts:{1:3},start:Date.now()-3*86400000,last:Date.now()-3*86400000+40*60000,nights:[]}"
+EXCEL = """
+URL.createObjectURL=f=>{window.F=f;return 'x'}; HTMLAnchorElement.prototype.click=()=>{};
+tab('items'); document.querySelector('[data-edit="4"]').click(); set($('iName'),'=1+1 <b>&\\u0001"é'); $('iSave').click();
+tab('past'); act('excel'); F.arrayBuffer().then(b=>{document.title='XLSX '+F.name+'|'+btoa(String.fromCharCode(...new Uint8Array(b)))});
+"""
+
+def workbook_problem(title):
+    """Reads the file with nothing but a zip and an XML reader. Returns what is wrong, or None."""
+    name, data = title[5:].split("|")
+    z = zipfile.ZipFile(io.BytesIO(base64.b64decode(data)))
+    if z.testzip(): return "damaged zip"
+    for f in z.namelist(): ET.fromstring(z.read(f))
+    m = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    def grid(i):
+        return [[c.findtext(f"{m}is/{m}t") if c.get("t") == "inlineStr" else float(c.findtext(f"{m}v")) for c in r] for r in ET.fromstring(z.read(f"xl/worksheets/sheet{i}.xml")).iter(m + "row")]
+    count, order, prep, nights = map(grid, (1, 2, 3, 4))
+    yesterday = (datetime.datetime.now() - datetime.timedelta(days=1, hours=5, minutes=58)).date()
+    tests = {
+        "file name": re.fullmatch(r"Lobo count \d{4}-\d\d-\d\d\.xlsx", name),
+        "sheet names": [x.get("name") for x in ET.fromstring(z.read("xl/workbook.xml")).iter(m + "sheet")] == ["Count", "Order", "Prep", "All nights"],
+        "every item is there": len(count) == 20 and ["Shredded mozz", "Walk-in", 3, "case", 8, "Cheese and meat", "case", 1] in count,
+        "uncounted says so": any(r[0] == "Flour" and r[2] == "not counted" for r in count) and ["Dry goods", "Flour (Dry storage)", "not counted"] in order,
+        "order math": ["Cheese and meat", "Shredded mozz", 6, "case"] in order,
+        "strange names stay text": ["Cheese and meat", '=1+1 <b>&"é', 2, "case"] in order and b"<f>" not in z.read("xl/worksheets/sheet2.xml"),
+        "prep is separate": ["Dough balls", 16, "tray"] in prep and not any("Dough balls" in r for r in order),
+        "real dates": len(nights) == 20 and datetime.date(1899, 12, 30) + datetime.timedelta(days=nights[1][0]) == yesterday,
+    }
+    return next((k for k, ok in tests.items() if not ok), None)
+
 CASES = {
+    "Excel file": ("", EXCEL),
     "a closing shift": ("", USE),
     "spots, units and prep": ("", KITCHEN),
     "marking orders": ("", COMING),
@@ -97,7 +128,13 @@ def run(case):
         f.write_text(html, encoding="utf-8")
         out = subprocess.run([CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={t}/p", "--virtual-time-budget=3000", "--dump-dom", f.as_uri()], capture_output=True, timeout=50).stdout.decode("utf-8", "replace")
     m = re.search(r"<title>(.*?)</title>", out, re.S)
-    return case, m[1] if m else "FAIL no page"
+    title = m[1] if m else "FAIL no page"
+    if case == "Excel file" and title.startswith("XLSX "):
+        if len(sys.argv) > 1: pathlib.Path(sys.argv[1]).write_bytes(base64.b64decode(title.split("|")[1]))
+        bad = workbook_problem(title)
+        title = f"FAIL {bad}" if bad else "PASS"
+    elif case == "Excel file": title = "FAIL " + title
+    return case, title
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
