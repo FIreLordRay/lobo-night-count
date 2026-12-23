@@ -1,6 +1,6 @@
 {
-  "name": "Lobo night count",
-  "short_name": "Night count",
+  "name": "Lobo count",
+  "short_name": "Count",
   "description": "Nightly stock count, order and prep list. Concept, not an official Pizza Lobo tool.",
   "start_url": "./",
   "scope": "./",

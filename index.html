@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Lobo night count</title>
+<title>Lobo count</title>
 <meta name="description" content="A nightly stock count for a pizza kitchen and bar: count what is left, get the order and the prep list. Concept, not an official Pizza Lobo tool.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#22201e">
@@ -19,7 +19,7 @@ html{scroll-padding:110px 0 90px}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 Archivo,Arial,sans-serif;overflow-x:clip;padding-bottom:150px}
 h1,h2{font-weight:900;font-stretch:112%;line-height:1.1;margin:0}
 h1,.tape{width:fit-content;text-transform:uppercase;clip-path:polygon(0 6%,31% 0,64% 5%,100% 1%,99% 95%,58% 100%,22% 95%,1% 99%)}
-h1{font-size:20px;white-space:nowrap;background:var(--tomato);color:#fff;padding:6px 12px 5px;rotate:-2deg;margin-bottom:4px}h2{font-size:21px}h3{font-size:19px;margin:0}p{margin:0 0 10px}
+h1{font-size:25px;white-space:nowrap;background:var(--tomato);color:#fff;padding:6px 12px 5px;rotate:-2deg;margin-bottom:4px}h2{font-size:21px}h3{font-size:19px;margin:0}p{margin:0 0 10px}
 header{position:sticky;top:0;z-index:2;background:var(--coal);color:var(--bone);padding:10px 16px 0}
 header img{display:block;height:68px;width:auto}header .row{justify-content:start;gap:18px;flex-wrap:nowrap}
 header>div,main,nav>div{max-width:720px;margin:auto}
@@ -53,7 +53,7 @@ dialog::backdrop{background:#000a}label{display:block;font-weight:600;margin:10p
 </style>
 </head>
 <body>
-<header><div class="row"><img src="img/lobo.webp" alt="Pizza Lobo" width="94" height="68"><div><h1>Night count</h1><span id="status" role="status"></span></div></div><div id="bar"><i></i></div></header>
+<header><div class="row"><img src="img/lobo.webp" alt="Pizza Lobo" width="94" height="68"><div><h1>Count</h1><span id="status" role="status"></span></div></div><div id="bar"><i></i></div></header>
 <main id="main"></main>
 <nav aria-label="Screens"><div id="tabs"><button data-v="count">Count</button><button data-v="order">Order</button><button data-v="prep">Prep</button><button data-v="past">Past</button><button data-v="items">Items</button></div></nav>
 <div id="undo" role="status" hidden><span id="undoText"></span><button id="undoBtn">Undo</button></div>
@@ -106,6 +106,7 @@ const sample = () => {
     nights: [{start: t - 86400000 - 58 * 60000, end: t - 86400000, missed: 0, rows: items.map(i => ({...clean(i), q: i.last}))}]};
 };
 const good = s => s && Array.isArray(s.items) && Array.isArray(s.nights) && s.counts && typeof s.counts === 'object' && s.items.every(i => i.id && typeof i.n === 'string' && Number.isFinite(i.par)) && s.nights.every(n => Array.isArray(n.rows) && (!n.skip || Array.isArray(n.skip))) && (!s.coming || (Array.isArray(s.coming) && s.coming.every(o => Array.isArray(o.lines))));
+// the app's first name: changing it would lose what phones have saved
 const KEY = 'night-count', stored = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return good(s) ? s : null; } catch { return null; } };
 let S = stored() || sample(), view = 'count', editing = null, before, timer, unsaved = false, textDone;
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); unsaved = false; } catch { unsaved = true; } };
@@ -258,7 +259,7 @@ const addList = text => {
 };
 const restore = text => {
   let s; try { s = JSON.parse(text); } catch {}
-  if (!good(s)) return 'That is not a Night count backup. Nothing was changed.';
+  if (!good(s)) return 'That is not a backup from this app. Nothing was changed.';
   $('textDlg').close(); change('Backup loaded', () => { S = s; });
 };
 const finish = () => change('Count saved', () => {

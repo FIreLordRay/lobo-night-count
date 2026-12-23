@@ -1,4 +1,4 @@
-# Lobo night count
+# Lobo count
 
 A nightly stock count for a pizza kitchen and bar. Walk the room, tap in what is left, and it works out what to order and what to prep.
 

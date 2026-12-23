@@ -51,7 +51,7 @@ async def main(tmp):
             check(await js("document.querySelector('header img')?.naturalWidth > 0"), "logo shows with no signal")
             check(await js("document.fonts.load('900 20px Archivo').then(f => f.length > 0 && f[0].status === 'loaded')"), "lettering shows with no signal")
             index = site / "index.html"
-            index.write_text(index.read_text(encoding="utf-8").replace("<h1>Night count</h1>", "<h1>Newer</h1>"), encoding="utf-8")
+            index.write_text(index.read_text(encoding="utf-8").replace("<h1>Count</h1>", "<h1>Newer</h1>"), encoding="utf-8")
             server = serve(site, port)
             await open_page(); await open_page()
             check(await js("document.querySelector('h1').textContent") == "Newer", "an update shows up by the second open")
