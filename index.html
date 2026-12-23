@@ -21,7 +21,7 @@ h1,h2{font-weight:900;font-stretch:112%;line-height:1.1;margin:0}
 h1,.tape{width:fit-content;text-transform:uppercase;clip-path:polygon(0 6%,31% 0,64% 5%,100% 1%,99% 95%,58% 100%,22% 95%,1% 99%)}
 h1{font-size:25px;white-space:nowrap;background:var(--tomato);color:#fff;padding:6px 12px 5px;rotate:-2deg;margin-bottom:4px}h2{font-size:21px}h3{font-size:19px;margin:0}p{margin:0 0 10px}
 header{position:sticky;top:0;z-index:2;background:var(--coal);color:var(--bone);padding:10px 16px 0}
-header img{display:block;height:68px;width:auto}header .row{justify-content:start;gap:18px;flex-wrap:nowrap}
+header img{display:block;height:68px;width:auto}header .row{justify-content:start;gap:18px;flex-wrap:nowrap}#next{margin-left:auto;background:none;border-color:var(--gold);color:var(--gold);padding:8px 10px;font-size:16px}.link{border:0;background:none;padding:8px 2px;min-height:40px;font-weight:500;text-decoration:underline;text-align:left}
 header>div,main,nav>div{max-width:720px;margin:auto}
 #bar{height:8px;margin:10px -16px 0;background:#ebeae233;max-width:none}#bar i{display:block;height:100%;background:var(--gold)}
 .row{display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:space-between;align-items:center}
@@ -53,7 +53,7 @@ dialog::backdrop{background:#000a}label{display:block;font-weight:600;margin:10p
 </style>
 </head>
 <body>
-<header><div class="row"><img src="img/lobo.webp" alt="Pizza Lobo" width="94" height="68"><div><h1>Count</h1><span id="status" role="status"></span></div></div><div id="bar"><i></i></div></header>
+<header><div class="row"><img src="img/lobo.webp" alt="Pizza Lobo" width="94" height="68"><div><h1>Count</h1><span id="status" role="status"></span></div><button id="next" aria-label="Go to the next item not counted">Next</button></div><div id="bar"><i></i></div></header>
 <main id="main"></main>
 <nav aria-label="Screens"><div id="tabs"><button data-v="count">Count</button><button data-v="order">Order</button><button data-v="prep">Prep</button><button data-v="past">Past</button><button data-v="items">Items</button></div></nav>
 <div id="undo" role="status" hidden><span id="undoText"></span><button id="undoBtn">Undo</button></div>
@@ -75,7 +75,7 @@ dialog::backdrop{background:#000a}label{display:block;font-weight:600;margin:10p
   <p id="tErr" class="err" role="alert"></p>
   <button id="tGo" class="go"></button> <button data-close>Close</button>
 </dialog>
-<dialog id="askDlg" aria-labelledby="aTitle"><h2 id="aTitle"></h2><p id="aText" style="margin-top:8px"></p><button id="aGo" class="go">Save it anyway</button> <button data-close>Go back</button></dialog>
+<dialog id="askDlg" aria-labelledby="aTitle"><h2 id="aTitle"></h2><p id="aText" style="margin-top:8px"></p><button id="aFind" class="go">Find them</button> <button id="aGo">Save it anyway</button></dialog>
 <datalist id="areas"></datalist><datalist id="sups"></datalist><datalist id="units"><option>case<option>bag<option>bottle<option>can<option>lb<option>each<option>tray<option>tub</datalist>
 
 <script>
@@ -106,10 +106,24 @@ const sample = () => {
     nights: [{start: t - 86400000 - 58 * 60000, end: t - 86400000, missed: 0, rows: items.map(i => ({...clean(i), q: i.last}))}]};
 };
 const good = s => s && Array.isArray(s.items) && Array.isArray(s.nights) && s.counts && typeof s.counts === 'object' && s.items.every(i => i.id && typeof i.n === 'string' && Number.isFinite(i.par)) && s.nights.every(n => Array.isArray(n.rows) && (!n.skip || Array.isArray(n.skip))) && (!s.coming || (Array.isArray(s.coming) && s.coming.every(o => Array.isArray(o.lines))));
+// Nights repeat the same item details, so each detail is stored once: about 15 times smaller, and quick to save on every tap
+const pack = nights => {
+  const kinds = [], seen = new Map(), kind = ({q, ...i}) => { const k = JSON.stringify(i); if (!seen.has(k)) seen.set(k, kinds.push(i) - 1); return seen.get(k); };
+  return {nights: nights.map(n => ({...n, rows: n.rows.map(r => [kind(r), r.q]), ...(n.skip && {skip: n.skip.map(kind)})})), kinds};
+};
+const unpack = ({nights, kinds}) => nights.map(n => ({...n, rows: n.rows.map(([k, q]) => ({...kinds[k], q})), ...(n.skip && {skip: n.skip.map(k => kinds[k])})}));
+let packed = {};
+const toText = () => { if (packed.of !== S.nights) packed = {of: S.nights, as: pack(S.nights)}; return JSON.stringify({...S, nights: packed.as}); };
+const fromText = text => { try { const s = JSON.parse(text); if (s?.nights?.kinds) s.nights = unpack(s.nights); return good(s) ? s : null; } catch { return null; } };
 // the app's first name: changing it would lose what phones have saved
-const KEY = 'night-count', stored = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return good(s) ? s : null; } catch { return null; } };
+const KEY = 'night-count', stored = () => {
+  let text; try { text = localStorage.getItem(KEY); } catch { return null; }
+  const s = text && fromText(text);
+  if (text && !s) try { localStorage.setItem(KEY + '-unreadable', text); } catch {} // the next tap would overwrite it
+  return s || null;
+};
 let S = stored() || sample(), view = 'count', editing = null, before, timer, unsaved = false, textDone;
-const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); unsaved = false; } catch { unsaved = true; } };
+const keep = () => { try { localStorage.setItem(KEY, toText()); unsaved = false; } catch { unsaved = true; } };
 const change = (text, fn) => {
   before = JSON.stringify(S); fn(); keep(); render();
   $('undoText').textContent = text; $('undo').hidden = false; clearTimeout(timer); timer = setTimeout(() => $('undo').hidden = true, 8000);
@@ -145,7 +159,15 @@ const odd = (i, q) => q > 3 && q > 2 * Math.max(i.par, lastOf(i) || 0);
 const top = () => {
   const n = S.items.filter(i => i.id in S.counts).length, all = S.items.length;
   $('status').textContent = `${n} of ${all} counted`; $('bar').firstChild.style.width = `${all ? n / all * 100 : 0}%`;
+  $('next').hidden = view !== 'count' || !n || n === all;
   for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.v === view);
+};
+let at = null; // the item last touched, so Next carries on from there
+const jump = id => { if (view !== 'count') go('count'); at = id; const box = $(`c${id}`); box.scrollIntoView({block: 'center'}); box.focus({preventScroll: true}); };
+const next = () => {
+  if (view !== 'count') go('count');
+  const ids = [...document.querySelectorAll('.num input')].map(b => +b.id.slice(1)), i = ids.indexOf(at) + 1, left = [...ids.slice(i), ...ids.slice(0, i)].find(id => !(id in S.counts));
+  if (left) jump(left);
 };
 const PARTS = [[.25, '¼'], [.5, '½'], [.75, '¾']];
 const countRow = i => {
@@ -155,6 +177,7 @@ const countRow = i => {
   ${i.unit.toLowerCase() === 'bottle' ? `<div class="part"><small>Open bottle</small>${PARTS.map(([p, t]) => `<button data-p="${p}" aria-pressed="${has && r2(q % 1) === p}">${t}</button>`).join('')}</div>` : ''}</li>`;
 };
 const setCount = (id, q) => {
+  at = id;
   if (q === null) delete S.counts[id]; else { S.counts[id] = q; S.start ??= Date.now(); S.last = Date.now(); }
   $('undo').hidden = true; // a late undo would wipe counts typed since
   if (!Object.keys(S.counts).length) S.start = null;
@@ -176,7 +199,7 @@ const sheet = prep => {
   const name = r => all.filter(o => key(o) === key(r)).length > 1 ? `${r.n} (${r.area})` : r.n;
   if (!rows.length) return `<p>Count something first and the ${it} shows up here.</p>`;
   return `<p>${live ? 'From the count you are doing now.' : `From ${night(S.nights[0].start)}.`} This is what ${prep ? 'to make' : 'it takes'} to get back to the amount you keep.</p>` +
-    (miss.length ? `<div class="note"><b>${miss.length} not counted${live ? ' yet' : ''}, so not in this ${it}:</b> ${esc(miss.map(name).join(', '))}</div>` : '') +
+    (miss.length ? `<div class="note"><b>${miss.length} not counted${live ? ' yet' : ''}, so not in this ${it}:</b> ${miss.map(r => live ? `<button class="link" data-find="${r.id}">${esc(name(r))}</button>` : esc(name(r))).join(', ')}</div>` : '') +
     (fix.length ? `<div class="note"><b>Left out until you fix them in Items:</b> ${esc(fix.map(r => `${name(r)}. ${ask(r)}`).join(' '))}</div>` : '') +
     late.map(o => `<div class="note"><p><b>Did this come in?</b> ${esc(o.sup)}, ordered ${esc(o.night)}: ${esc(lines(o))}. It stays off this order until you answer.</p><button class="go" data-came="${o.x}">Yes, it came</button> <button data-still="${o.x}">Still coming</button></div>`).join('') +
     ([...new Set(list.map(r => r.sup))].map(s => `<div class="row"><h2 class="tape">${prep ? 'To make' : esc(s)}</h2><button data-copy="${esc(s)}">${canSend ? 'Send' : 'Copy'}</button></div><ul>${list.filter(r => r.sup === s).map(r => `<li><div><b>${esc(r.n)}</b><small>${esc(have(r))}</small></div><span class="qty">${esc(amount(r.need, r.unit))}</span></li>`).join('')}</ul>${prep ? '' : `<p style="margin-top:10px"><button data-ordered="${esc(s)}">Mark as ordered</button></p>`}`).join('') || `<h2>Nothing ${orders.length ? 'else ' : ''}to ${prep ? 'make' : 'order'}${miss.length || fix.length || late.length ? ' yet' : ''}</h2>`) +
@@ -322,8 +345,8 @@ const addList = text => {
   $('textDlg').close(); saveList(list, `${done} items added or updated`);
 };
 const restore = text => {
-  let s; try { s = JSON.parse(text); } catch {}
-  if (!good(s)) return 'That is not a backup from this app. Nothing was changed.';
+  const s = fromText(text);
+  if (!s) return 'That is not a backup from this app. Nothing was changed.';
   $('textDlg').close(); change('Backup loaded', () => { S = s; });
 };
 const finish = () => change('Count saved', () => {
@@ -336,12 +359,12 @@ const ACT = {
     if (!miss) return finish();
     $('aTitle').textContent = `${miss} not counted`; $('aText').textContent = 'They will be left out of the order and the prep list, and marked as not counted.'; $('askDlg').showModal();
   },
-  reopen: () => change('Count opened again', () => { const n = S.nights.shift(); S.counts = Object.fromEntries(n.rows.filter(r => S.items.some(i => i.id === r.id && same(i.unit, r.unit))).map(r => [r.id, r.q])); S.start = n.start; S.last = n.end; view = 'count'; }),
+  reopen: () => change('Count opened again', () => { const [n, ...older] = S.nights; S.nights = older; S.counts = Object.fromEntries(n.rows.filter(r => S.items.some(i => i.id === r.id && same(i.unit, r.unit))).map(r => [r.id, r.q])); S.start = n.start; S.last = n.end; view = 'count'; }),
   add: () => openItem(), clear: () => change('Everything cleared', () => { S = {items: [], counts: {}, start: null, nights: []}; view = 'count'; }),
   sample: () => change('Sample list loaded', () => { S = sample(); }),
   paste: () => openText('Paste your list', 'One item per line: name, where it is kept, counted by, how many to keep there, supplier. For prep, put Made here as the supplier. If you order it a different way than you count it, add that and how many are in one. Rows copied from a spreadsheet work too. Example: Sausage, Walk-in, lb, 30, Cheese and meat, case, 10', 'Add these', '', addList),
   excel: () => giveFile(excel()),
-  backup: b => copy(JSON.stringify(S), b), restore: () => openText('Paste a backup', 'This replaces what is on this phone.', 'Load backup', '', restore)
+  backup: b => copy(toText(), b), restore: () => openText('Paste a backup', 'This replaces what is on this phone.', 'Load backup', '', restore)
 };
 
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); });
@@ -352,6 +375,7 @@ $('main').addEventListener('click', e => {
     const v = d.d ? Math.max(0, r2(q + +d.d)) : Math.floor(q) + (r2(q % 1) === p ? 0 : p);
     setCount(id, v); $(`c${id}`).value = v;
   } else if (d.go) go(d.go);
+  else if (d.find) jump(+d.find);
   else if (d.act) ACT[d.act](b);
   else if (d.copy) (canSend ? send : copy)(orderText(d.copy), b);
   else if (d.ordered) change(`${d.ordered} marked as ordered`, () => { const {rows, skip} = current(); S.coming = [...coming(), {sup: d.ordered, night: tonight(), lines: toGet(rows, skip).filter(r => r.sup === d.ordered).map(r => ({n: r.n, q: r.need, unit: r.unit}))}]; });
@@ -368,7 +392,7 @@ $('main').addEventListener('input', e => {
   setCount(id, q); if (v && q === null) e.target.closest('li').querySelector('.warn').textContent = 'Numbers only, like 2 or 2.5. Not saved.';
 });
 $('main').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.num input')) { const all = [...document.querySelectorAll('.num input')]; (all[all.indexOf(e.target) + 1] || e.target).focus(); } });
-$('main').addEventListener('focusin', e => { if (e.target.matches('.num input')) e.target.select(); });
+$('main').addEventListener('focusin', e => { if (e.target.matches('.num input')) { at = +e.target.id.slice(1); e.target.select(); } });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 $('itemDlg').addEventListener('input', fit);
 $('iSave').addEventListener('click', () => {
@@ -380,6 +404,8 @@ $('iSave').addEventListener('click', () => {
 });
 $('iDel').addEventListener('click', () => { $('itemDlg').close(); change('Item deleted', () => { S.items = S.items.filter(i => i.id !== editing); delete S.counts[editing]; if (!Object.keys(S.counts).length) S.start = null; }); });
 $('tGo').addEventListener('click', () => { $('tErr').textContent = textDone($('tText').value) || ''; });
+$('aFind').addEventListener('click', () => { $('askDlg').close(); at = null; next(); });
+$('next').addEventListener('click', next);
 $('aGo').addEventListener('click', () => { $('askDlg').close(); finish(); });
 $('undoBtn').addEventListener('click', () => { S = JSON.parse(before); keep(); render(); $('undo').hidden = true; });
 addEventListener('storage', e => { if (e.key === KEY && stored()) { S = stored(); render(); } }); // same phone, second tab

@@ -11,7 +11,7 @@ const $=id=>document.getElementById(id), T=()=>$('main').innerText.replace(/\\s+
 const set=(e,v)=>{e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))};
 const row=n=>[...document.querySelectorAll('#main li')].find(l=>l.innerText.includes(n)), box=n=>row(n).querySelector('input');
 const tab=v=>document.querySelector(`[data-v=${v}]`).click(), act=a=>document.querySelector(`#main [data-act=${a}]`).click(), st=()=>$('status').textContent;
-const saved=()=>JSON.parse(localStorage.getItem('night-count'));
+const raw=()=>localStorage.getItem('night-count'), saved=()=>{const s=JSON.parse(raw());s.nights=s.nights.nights||s.nights;return s};
 """
 USE = """
 is(st()==='8 of 19 counted','sample starts part way');
@@ -40,8 +40,8 @@ tab('count'); set(box('Ricotta'),'5'); is($('undo').hidden,'undo cannot wipe a n
 tab('items'); document.querySelector('[data-areaup=Bar]').click(); tab('count'); is([...document.querySelectorAll('.tape')].map(h=>h.textContent).join().includes('Line,Bar,Dry storage'),'area order: '+[...document.querySelectorAll('.tape')].map(h=>h.textContent)); is(saved().counts[2]===5,'moving keeps counts');
 tab('items'); act('paste'); set($('tText'),'Shredded mozz, Walk-in, case, 10, Cheese and meat\\nLimes, Bar, case, x, Produce'); $('tGo').click(); is($('tErr').textContent.includes('Line 2')&&saved().items[0].par===8,'bad line stops the whole paste');
 set($('tText'),'Shredded mozz, Walk-in, case, 10, Cheese and meat\\n\\nLimes\\tBar\\tcase\\t2\\tProduce'); $('tGo').click(); is(saved().items.length===21&&saved().items.find(i=>i.n==='Shredded mozz').par===10&&saved().items.find(i=>i.n==='Limes').par===2,'commas and spreadsheet rows');
-const all=JSON.stringify(saved()); act('clear'); is(st()==='0 of 0 counted'&&T().includes('list is empty'),'clear'); act('sample'); is(st()==='8 of 19 counted'&&box('Ketel One'),'sample button'); tab('past'); act('restore'); set($('tText'),'junk'); $('tGo').click(); is($('tErr').textContent.includes('not a backup'),'junk backup refused');
-set($('tText'),all); $('tGo').click(); is(JSON.stringify(saved())===all,'backup comes back exactly');
+const all=raw(); act('clear'); is(st()==='0 of 0 counted'&&T().includes('list is empty'),'clear'); act('sample'); is(st()==='8 of 19 counted'&&box('Ketel One'),'sample button'); tab('past'); act('restore'); set($('tText'),'junk'); $('tGo').click(); is($('tErr').textContent.includes('not a backup'),'junk backup refused');
+set($('tText'),all); $('tGo').click(); is(raw()===all,'backup comes back exactly');
 tab('count'); for(const i of document.querySelectorAll('.num input')) set(i,'1'); tab('order'); act('finish'); is(!$('askDlg').open&&saved().nights[0].missed===0,'full count saves with no warning');
 """
 KITCHEN = """
@@ -106,7 +106,15 @@ def workbook_problem(title):
     }
     return next((k for k, ok in tests.items() if not ok), None)
 
+FINDING = """
+is(!$('next').hidden,'Next shows while some are left'); $('next').click(); is(document.activeElement.id==='c8','first one missed'); $('next').click(); is(document.activeElement.id==='c9','then the one after, even if left blank');
+row('Pickled').querySelector('[data-d="1"]').click(); $('next').click(); is(document.activeElement.id==='c13','carries on from the last tap'); set($('c18'),'1'); $('next').click(); is(document.activeElement.id==='c8','wraps to the top');
+tab('order'); is($('next').hidden,'only on Count'); [...document.querySelectorAll('[data-find]')].find(b=>b.textContent==='Aperol').click(); is(document.activeElement.id==='c16','tap a missed name to go there');
+tab('order'); act('finish'); $('aFind').click(); is(!$('askDlg').open&&document.activeElement.id==='c8'&&saved().nights.length===1,'Find them goes back without saving');
+for(const i of document.querySelectorAll('.num input')) if(!i.value) set(i,'2'); is($('next').hidden,'gone when everything is counted');
+"""
 CASES = {
+    "finding missed items": ("", FINDING),
     "Excel file": ("", EXCEL),
     "a closing shift": ("", USE),
     "spots, units and prep": ("", KITCHEN),
@@ -116,7 +124,7 @@ CASES = {
     "saved before this update": (store(f"JSON.stringify({OLD_LIST})"), "tab('order'); is(row('Mozz').innerText.includes('3 cases')&&!T().includes('Dough'),'old night still reads'); tab('prep'); is(row('Dough').innerText.includes('5 trays'),'old Made here items land on prep'); tab('count'); const b=document.querySelectorAll('.num input'); set(b[0],'5'); set(b[2],'1'); tab('order'); is([...document.querySelectorAll('#main li')].map(l=>l.querySelector('.qty').textContent).join()==='3 cases,3 tubs','different units are never added together');"),
     "phone closed, reopened": (store(f"JSON.stringify({ONE.replace('3*86400000', '600000')})"), "is(st()==='1 of 1 counted'&&box('Pie').value==='3','count is still there');"),
     "forgot to save 3 nights ago": (store(f"JSON.stringify({ONE})"), "is(T().includes('never saved'),'says so'); act('finish'); tab('past'); is(T().includes('counted in 40 min'),'real time, not 3 days');"),
-    "broken saved data": (store("'{oops'"), "is(st()==='8 of 19 counted','falls back to the sample');"),
+    "broken saved data": (store("'{oops'"), "is(st()==='8 of 19 counted','falls back to the sample'); is(localStorage.getItem('night-count-unreadable')==='{oops','and keeps the unreadable copy');"),
     "no storage allowed": ("Object.defineProperty(window,'localStorage',{get(){throw Error('blocked')}})", "set(box('Red sauce'),'2'); is(st()==='9 of 19 counted','still counts'); tab('order'); is(T().includes('not saving'),'warns it is not saving');"),
 }
 
