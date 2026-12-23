@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lobo night count</title>
+<meta name="description" content="A nightly stock count for a pizza kitchen and bar: count what is left, get the order and the prep list. Concept, not an official Pizza Lobo tool.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#22201e">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="img/icon-192.png">
+<style>
+@font-face{font-family:Archivo;src:url(fonts/archivo.woff2) format('woff2');font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+@font-face{font-family:'Space Mono';src:url(fonts/space-mono-700.woff2) format('woff2');font-weight:700;font-display:swap}
+:root{color-scheme:light dark;--coal:#22201e;--gold:#f1c44b;--bone:#ebeae2;--tomato:#c5361d;--bg:light-dark(#ebeae2,#22201e);--ink:light-dark(#22201e,#ebeae2);--field:light-dark(#fff,#2f2c29);--soft:light-dark(#4f4a44,#c9c6ba);--line:light-dark(#22201e33,#ebeae233);--hot:light-dark(#8f1f0c,#ff9d7d);--ok:light-dark(#f1c44b,#4a3a12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding:110px 0 90px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 Archivo,Arial,sans-serif;overflow-x:clip;padding-bottom:150px}
+h1,h2{font-weight:900;font-stretch:112%;line-height:1.1;margin:0}
+h1,.tape{width:fit-content;text-transform:uppercase;clip-path:polygon(0 6%,31% 0,64% 5%,100% 1%,99% 95%,58% 100%,22% 95%,1% 99%)}
+h1{font-size:20px;white-space:nowrap;background:var(--tomato);color:#fff;padding:6px 12px 5px;rotate:-2deg;margin-bottom:4px}h2{font-size:21px}h3{font-size:19px;margin:0}p{margin:0 0 10px}
+header{position:sticky;top:0;z-index:2;background:var(--coal);color:var(--bone);padding:10px 16px 0}
+header img{display:block;height:68px;width:auto}header .row{justify-content:start;gap:18px;flex-wrap:nowrap}
+header>div,main,nav>div{max-width:720px;margin:auto}
+#bar{height:8px;margin:10px -16px 0;background:#ebeae233;max-width:none}#bar i{display:block;height:100%;background:var(--gold)}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:space-between;align-items:center}
+main{padding:18px 16px}
+.tape{background:var(--ink);color:var(--bg);padding:7px 16px 6px;margin:22px 0 8px;font-size:17px;rotate:-1deg}
+ul{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+li.on{background:var(--ok);box-shadow:-16px 0 var(--ok),16px 0 var(--ok)}
+li b{display:block;font-weight:600}small{font-size:15px;color:var(--soft);display:block}.warn{color:var(--hot);font-weight:600}
+button,input,textarea{font:inherit;color:inherit;min-height:48px;border:2px solid var(--ink);border-radius:8px;background:var(--field);padding:8px 14px}
+button{cursor:pointer;font-weight:600}input,textarea{width:100%}
+.go{background:var(--gold);color:var(--coal);border-color:var(--coal)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.num{display:grid;grid-template-columns:48px 68px 48px;gap:4px}.num button{padding:0;font-size:24px}.num input{text-align:center;font:700 20px 'Space Mono',monospace;padding:4px}
+.part{grid-column:1/-1;display:flex;gap:6px;align-items:center;justify-content:flex-end}.part button{min-height:44px;width:56px;padding:0}.part button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.qty{font:700 18px 'Space Mono',monospace}
+.note{border:2px solid var(--hot);border-radius:6px;padding:12px 14px;margin-bottom:12px}
+details{border-bottom:1px solid var(--line);padding:6px 0}summary{padding:12px 0;cursor:pointer;font-weight:600}
+nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:2px solid var(--ink);z-index:2}
+nav>div{display:grid;grid-template-columns:repeat(5,1fr)}nav button{border:0;background:none;font-size:16px;white-space:nowrap;border-radius:0;padding:14px 2px;min-height:58px}
+nav button[aria-pressed=true]{background:var(--gold);color:var(--coal)}
+#undo{position:fixed;inset:auto 12px 70px;max-width:460px;margin:auto;background:var(--ink);color:var(--bg);padding:8px 8px 8px 16px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;z-index:3}
+#undo[hidden]{display:none}#undo button{background:transparent;border-color:var(--bg)}
+dialog{width:min(560px,calc(100% - 12px));max-width:none;max-height:100dvh;border:0;border-radius:8px;padding:20px 16px;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#000a}label{display:block;font-weight:600;margin:10px 0}label input{margin-top:3px;font-weight:400}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.err{color:var(--hot);font-weight:600;min-height:1.4em}
+.mini{display:flex;gap:4px}.mini button{min-height:44px;padding:4px 12px}
+.tick{display:flex;gap:10px;align-items:center;min-height:44px}.tick input{width:24px;min-height:24px;margin:0;flex:none;accent-color:var(--coal)}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="row"><img src="img/lobo.webp" alt="Pizza Lobo" width="94" height="68"><div><h1>Night count</h1><span id="status" role="status"></span></div></div><div id="bar"><i></i></div></header>
+<main id="main"></main>
+<nav aria-label="Screens"><div id="tabs"><button data-v="count">Count</button><button data-v="order">Order</button><button data-v="prep">Prep</button><button data-v="past">Past</button><button data-v="items">Items</button></div></nav>
+<div id="undo" role="status" hidden><span id="undoText"></span><button id="undoBtn">Undo</button></div>
+
+<dialog id="itemDlg" aria-labelledby="itemTitle">
+  <h2 id="itemTitle"></h2>
+  <label>Item<input id="iName" autocomplete="off"></label>
+  <div class="two"><label>Where it is kept<input id="iArea" list="areas" autocomplete="off"></label><label>Counted by the<input id="iUnit" list="units" autocomplete="off"></label></div>
+  <div class="two"><label>How many to keep here<input id="iPar" inputmode="decimal"></label><label>Ordered or made by the<input id="iBuy" list="units" autocomplete="off"></label></div>
+  <label id="iPerRow"><span id="iPerText"></span><input id="iPer" inputmode="decimal"></label>
+  <label class="tick"><input id="iPrep" type="checkbox">We make this here, so it goes on the prep list</label>
+  <label id="iSupRow">Supplier<input id="iSup" list="sups" autocomplete="off"></label>
+  <p id="iErr" class="err" role="alert"></p>
+  <div class="row"><span><button id="iSave" class="go">Save</button> <button data-close>Cancel</button></span><button id="iDel">Delete</button></div>
+</dialog>
+<dialog id="textDlg" aria-labelledby="tTitle">
+  <h2 id="tTitle"></h2><p id="tHint" style="margin-top:8px"></p>
+  <textarea id="tText" rows="9" aria-labelledby="tTitle"></textarea>
+  <p id="tErr" class="err" role="alert"></p>
+  <button id="tGo" class="go"></button> <button data-close>Close</button>
+</dialog>
+<dialog id="askDlg" aria-labelledby="aTitle"><h2 id="aTitle"></h2><p id="aText" style="margin-top:8px"></p><button id="aGo" class="go">Save it anyway</button> <button data-close>Go back</button></dialog>
+<datalist id="areas"></datalist><datalist id="sups"></datalist><datalist id="units"><option>case<option>bag<option>bottle<option>can<option>lb<option>each<option>tray<option>tub</datalist>
+
+<script>
+{
+// shortcut: one phone per count, saved on that phone; needs a server once two people count at the same time
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const r2 = n => Math.round(n * 100) / 100;
+const num = v => { const s = String(v).trim(); return s !== '' && Number.isFinite(+s) && +s >= 0 ? r2(+s) : null; };
+const many = u => /^(lb|oz|each|gal|qt)$/i.test(u) ? u : /(x|s|ch|sh)$/i.test(u) ? u + 'es' : u + 's';
+const amount = (q, u) => `${q} ${q === 1 ? u : many(u)}`;
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+// a count finished at 1 am belongs to the night before
+const night = ms => new Date(ms - 5 * 3600000).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'});
+const KEEP = 90; // nights stored, so the phone's small storage never fills up
+
+const sample = () => {
+  const items = [
+    ['Shredded mozz', 'Walk-in', 'case', 8, 'Cheese and meat', 6, 3], ['Ricotta', 'Walk-in', 'tub', 6, 'Cheese and meat', 4, 2], ['Pepperoni', 'Walk-in', 'case', 4, 'Cheese and meat', 3, 2.5],
+    ['Sausage', 'Walk-in', 'lb', 30, 'Cheese and meat', 22, 12, 'case', 10], ['Dough balls', 'Walk-in', 'tray', 20, 'Made here', 9, 4], ['Cremini mushrooms', 'Walk-in', 'case', 3, 'Produce', 2, 3], ['Basil', 'Walk-in', 'lb', 4, 'Produce', 3, 1.5],
+    ['Red sauce', 'Line', 'tub', 5, 'Made here', 3, null], ['Vodka sauce', 'Line', 'tub', 3, 'Made here', 2, null], ['Garlic oil', 'Line', 'tub', 4, 'Made here', 2.5, null],
+    ['Flour', 'Dry storage', 'bag', 10, 'Dry goods', 7, null], ['Pickled cherry peppers', 'Dry storage', 'case', 6, 'Dry goods', 5, null], ['16 inch boxes', 'Dry storage', 'bag', 8, 'Dry goods', 4, null], ['Calabrian chile honey', 'Dry storage', 'tub', 4, 'Dry goods', 3, null],
+    ['Ketel One', 'Bar', 'bottle', 6, 'Liquor', 4.5, null], ['Aperol', 'Bar', 'bottle', 4, 'Liquor', 3.25, null], ['Kahlua', 'Bar', 'bottle', 3, 'Liquor', 1.75, null], ['High Life', 'Bar', 'case', 5, 'Beer', 3, null],
+    ['Shredded mozz', 'Line', 'tub', 4, 'Cheese and meat', 3, 2, 'case', 4]
+  ].map(([n, area, unit, par, sup, last, now, buy = unit, per = 1], i) => ({id: i + 1, n, area, unit, par, sup, last, now, buy, per}));
+  const t = Date.now(), clean = ({last, now, ...i}) => i;
+  return {items: items.map(clean), counts: Object.fromEntries(items.filter(i => i.now !== null).map(i => [i.id, i.now])), start: t - 9 * 60000,
+    nights: [{start: t - 86400000 - 58 * 60000, end: t - 86400000, missed: 0, rows: items.map(i => ({...clean(i), q: i.last}))}]};
+};
+const good = s => s && Array.isArray(s.items) && Array.isArray(s.nights) && s.counts && typeof s.counts === 'object' && s.items.every(i => i.id && typeof i.n === 'string' && Number.isFinite(i.par)) && s.nights.every(n => Array.isArray(n.rows) && (!n.skip || Array.isArray(n.skip)));
+const KEY = 'night-count', stored = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return good(s) ? s : null; } catch { return null; } };
+let S = stored() || sample(), view = 'count', editing = null, before, timer, unsaved = false, textDone;
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); unsaved = false; } catch { unsaved = true; } };
+const change = (text, fn) => {
+  before = JSON.stringify(S); fn(); keep(); render();
+  $('undoText').textContent = text; $('undo').hidden = false; clearTimeout(timer); timer = setTimeout(() => $('undo').hidden = true, 8000);
+};
+const areas = () => [...new Set(S.items.map(i => i.area))];
+const nowRows = () => S.items.filter(i => i.id in S.counts).map(i => ({...i, q: S.counts[i.id]}));
+const lastOf = i => { for (const n of S.nights) { const r = n.rows.find(r => r.id === i.id); if (r) return same(r.unit, i.unit) ? r.q : null; } return null; };
+const uncounted = () => S.items.filter(i => !(i.id in S.counts));
+// "Made here" as the supplier means prep. buy = the unit it is ordered in, per = how many counted units make one of those
+const PREP = 'Made here', isPrep = r => same(r.sup, PREP), buyOf = r => r.buy || r.unit;
+const perOf = r => same(r.unit, buyOf(r)) ? 1 : r.per > 0 ? r.per : null, ask = r => `How many ${same(r.unit, 'each') ? '' : many(r.unit) + ' '}make one ${buyOf(r)}?`;
+const key = r => [r.n, r.sup, buyOf(r)].join('|').toLowerCase();
+// adds up every spot an item is kept in, and holds the item back until all of its spots can be counted
+const toGet = (rows, skip) => {
+  const hold = new Set([...skip, ...rows.filter(r => !perOf(r))].map(key)), out = new Map();
+  for (const r of rows) {
+    const k = key(r); if (hold.has(k)) continue;
+    const o = out.get(k) || {n: r.n, sup: r.sup, unit: buyOf(r), short: 0, spots: []};
+    o.short += (r.par - r.q) / perOf(r); o.spots.push(r); out.set(k, o);
+  }
+  return [...out.values()].map(o => ({...o, need: Math.ceil(o.short - 1e-9)})).filter(o => o.need > 0);
+};
+const current = () => Object.keys(S.counts).length ? {live: true, rows: nowRows(), skip: uncounted()} : {rows: S.nights[0]?.rows || [], skip: S.nights[0]?.skip || []};
+const odd = (i, q) => q > 3 && q > 2 * Math.max(i.par, lastOf(i) || 0);
+
+const top = () => {
+  const n = S.items.filter(i => i.id in S.counts).length, all = S.items.length;
+  $('status').textContent = `${n} of ${all} counted`; $('bar').firstChild.style.width = `${all ? n / all * 100 : 0}%`;
+  for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.v === view);
+};
+const PARTS = [[.25, '¼'], [.5, '½'], [.75, '¾']];
+const countRow = i => {
+  const q = S.counts[i.id], last = lastOf(i), has = q !== undefined;
+  return `<li data-id="${i.id}" class="${has ? 'on' : ''}"><div><b>${esc(i.n)}</b><small>Keep ${esc(amount(i.par, i.unit))}${last === null ? '' : `. Last ${last}`}</small><small class="warn">${has && odd(i, q) ? 'A lot more than usual. Check it.' : ''}</small></div>
+  <div class="num"><button data-d="-1" aria-label="One less ${esc(i.n)}">&minus;</button><input id="c${i.id}" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="${esc(i.n)} count" value="${has ? q : ''}"><button data-d="1" aria-label="One more ${esc(i.n)}">+</button></div>
+  ${i.unit.toLowerCase() === 'bottle' ? `<div class="part"><small>Open bottle</small>${PARTS.map(([p, t]) => `<button data-p="${p}" aria-pressed="${has && r2(q % 1) === p}">${t}</button>`).join('')}</div>` : ''}</li>`;
+};
+const setCount = (id, q) => {
+  if (q === null) delete S.counts[id]; else { S.counts[id] = q; S.start ??= Date.now(); S.last = Date.now(); }
+  $('undo').hidden = true; // a late undo would wipe counts typed since
+  if (!Object.keys(S.counts).length) S.start = null;
+  keep(); top();
+  const li = document.querySelector(`li[data-id="${id}"]`), i = S.items.find(i => i.id === id);
+  li.className = q === null ? '' : 'on'; li.querySelector('.warn').textContent = q !== null && odd(i, q) ? 'A lot more than usual. Check it.' : '';
+  li.querySelectorAll('[data-p]').forEach(b => b.setAttribute('aria-pressed', q !== null && r2(q % 1) === +b.dataset.p));
+};
+const groups = (rows, key, line) => [...new Set(rows.map(r => r[key]))].map(g => `<h2 class="tape">${esc(g)}</h2><ul>${rows.filter(r => r[key] === g).map(line).join('')}</ul>`).join('');
+const orderText = sup => { const {rows, skip} = current(); return `${same(sup, PREP) ? 'Prep list' : `Order: ${sup}`}\n` + toGet(rows, skip).filter(r => r.sup === sup).map(r => `${amount(r.need, r.unit)} ${r.n}`).join('\n'); };
+const have = r => r.spots.length > 1 ? r.spots.map(x => `${x.area} ${x.q} of ${amount(x.par, x.unit)}`).join('. ') : `Have ${r.spots[0].q}, keep ${amount(r.spots[0].par, r.spots[0].unit)}`;
+const sheet = prep => {
+  const {live, rows, skip} = current(), mine = r => isPrep(r) === prep, list = toGet(rows, skip).filter(mine), miss = skip.filter(mine), fix = rows.filter(r => mine(r) && !perOf(r));
+  const it = prep ? 'prep list' : 'order', all = [...rows, ...skip], name = r => all.filter(o => key(o) === key(r)).length > 1 ? `${r.n} (${r.area})` : r.n;
+  if (!rows.length) return `<p>Count something first and the ${it} shows up here.</p>`;
+  return `<p>${live ? 'From the count you are doing now.' : `From ${night(S.nights[0].start)}.`} This is what ${prep ? 'to make' : 'it takes'} to get back to the amount you keep.</p>` +
+    (miss.length ? `<div class="note"><b>${miss.length} not counted${live ? ' yet' : ''}, so not in this ${it}:</b> ${esc(miss.map(name).join(', '))}</div>` : '') +
+    (fix.length ? `<div class="note"><b>Left out until you fix them in Items:</b> ${esc(fix.map(r => `${name(r)}. ${ask(r)}`).join(' '))}</div>` : '') +
+    ([...new Set(list.map(r => r.sup))].map(s => `<div class="row"><h2 class="tape">${prep ? 'To make' : esc(s)}</h2><button data-copy="${esc(s)}">Copy</button></div><ul>${list.filter(r => r.sup === s).map(r => `<li><div><b>${esc(r.n)}</b><small>${esc(have(r))}</small></div><span class="qty">${esc(amount(r.need, r.unit))}</span></li>`).join('')}</ul>`).join('') || `<h2>Nothing to ${prep ? 'make' : 'order'}${miss.length || fix.length ? ' yet' : ''}</h2>`) +
+    (live ? '<p style="margin-top:22px"><button class="go" data-act="finish">Save tonight\'s count</button></p>' : '');
+};
+
+const VIEWS = {
+  count() {
+    const old = S.start && night(S.start) !== night(Date.now());
+    return (old ? `<div class="note"><p><b>This count is from ${night(S.start)} and was never saved.</b> Save it to that night before you start a new one.</p><button data-act="finish" class="go">Save ${night(S.start)}</button></div>` : '') +
+      (S.items.length ? groups(S.items, 'area', countRow) + `<p style="margin-top:22px">Leave a box blank if you did not count it. Zero means you are out.</p><button class="go" data-go="order">See what to order</button>` : `<p>Your list is empty.</p><button class="go" data-act="paste">Paste your list</button> <button data-act="add">Add one item</button> <button data-act="sample">Load the sample list</button>`);
+  },
+  order: () => sheet(false), prep: () => sheet(true),
+  past() {
+    return (S.nights.map((n, x) => `<details><summary>${night(n.start)}: ${n.rows.length} counted in ${Math.max(1, Math.round((n.end - n.start) / 60000))} min</summary>${n.missed ? `<p class="warn">${n.missed} not counted</p>` : ''}
+      <button data-sheet="${x}">Copy for a spreadsheet</button> ${x === 0 && !Object.keys(S.counts).length ? '<button data-act="reopen">Open it again</button>' : ''}${groups(n.rows, 'area', r => `<li><b>${esc(r.n)}</b><span class="qty">${esc(amount(r.q, r.unit))}</span></li>`)}</details>`).join('') || '<p>No nights saved yet.</p>') +
+      `<h2 style="margin-top:28px">Keep a backup</h2><p>Everything is saved on this phone only. Copy a backup and text it to yourself, or paste one to move to a new phone.</p><button data-act="backup">Copy backup</button> <button data-act="restore">Paste backup</button>`;
+  },
+  items() {
+    return `<p>Put these in the order you walk the room. If something is kept in two spots, add it once for each spot and the app adds them up.</p><p><button class="go" data-act="add">Add item</button> <button data-act="paste">Paste a list</button> <button data-act="clear">Clear everything</button></p>` +
+      areas().map((a, x) => `<div class="row"><h2 class="tape">${esc(a)}</h2>${x ? `<button data-areaup="${esc(a)}">Move area up</button>` : ''}</div><ul>${S.items.filter(i => i.area === a).map((i, y) => `<li><div><b>${esc(i.n)}</b><small>Keep ${esc(amount(i.par, i.unit))}. ${esc(i.sup)}${same(i.unit, buyOf(i)) ? '' : perOf(i) ? esc(`, by the ${buyOf(i)} of ${i.per}`) : ''}</small>${perOf(i) ? '' : `<small class="warn">${esc(ask(i))} Tap Edit.</small>`}</div><span class="mini">${y ? `<button data-up="${i.id}" aria-label="Move ${esc(i.n)} up">&uarr;</button>` : ''}<button data-edit="${i.id}">Edit</button></span></li>`).join('')}</ul>`).join('');
+  }
+};
+const render = () => {
+  top();
+  $('main').innerHTML = (unsaved ? '<div class="note"><b>This phone is not saving the count.</b> Keep this page open and copy a backup from Past.</div>' : '') + VIEWS[view]() + '<p style="margin-top:32px"><small>Concept made for Pizza Lobo. Not an official Lobo tool.</small></p>';
+  const opts = k => [...new Set(S.items.map(i => i[k]))].map(v => `<option value="${esc(v)}">`).join('');
+  $('areas').innerHTML = opts('area'); $('sups').innerHTML = opts('sup');
+};
+const go = v => { view = v; render(); scrollTo(0, 0); };
+
+const openText = (title, hint, button, value, done) => { $('tTitle').textContent = title; $('tHint').textContent = hint; $('tGo').textContent = button; $('tText').value = value; $('tErr').textContent = ''; textDone = done; $('textDlg').showModal(); };
+const copy = async (text, b) => {
+  try { await navigator.clipboard.writeText(text); const t = b.textContent; b.textContent = 'Copied'; setTimeout(() => b.textContent = t, 1500); }
+  catch { openText('Copy this', 'Your phone blocked the copy button. Press and hold the text to copy it.', 'Select all', text, () => { $('tText').select(); return 'Selected. Now copy it.'; }); }
+};
+const val = f => $(f).value.trim(), twin = () => S.items.find(o => o.id !== editing && same(o.n, val('iName')));
+const fit = () => {
+  const unit = val('iUnit') || 'each', t = twin(), buy = val('iBuy') || (t ? buyOf(t) : unit);
+  $('iBuy').placeholder = buy; $('iPerRow').hidden = same(unit, buy); $('iPerText').textContent = ask({unit, buy}); $('iSupRow').hidden = $('iPrep').checked;
+};
+const FIELDS = {iName: 'n', iArea: 'area', iUnit: 'unit', iPar: 'par', iBuy: 'buy', iPer: 'per', iSup: 'sup'};
+const openItem = i => {
+  editing = i?.id ?? null; $('itemTitle').textContent = editing ? 'Edit item' : 'Add item'; $('iDel').hidden = !editing; $('iErr').textContent = '';
+  for (const f in FIELDS) $(f).value = i?.[FIELDS[f]] ?? '';
+  if (i && same(i.unit, buyOf(i))) $('iBuy').value = $('iPer').value = '';
+  $('iPrep').checked = !!i && isPrep(i); if ($('iPrep').checked) $('iSup').value = '';
+  fit(); $('itemDlg').showModal();
+};
+const nextId = list => Math.max(0, ...list.map(i => i.id), ...S.nights.flatMap(n => [...n.rows, ...n.skip || []].map(r => r.id))) + 1;
+// the spots of one item share a supplier and an order unit, or they could not be added up. Returns what is wrong, if anything
+const put = (list, i, id) => {
+  const old = list.find(o => o.id === id), twins = list.filter(o => o.id !== id && same(o.n, i.n));
+  if (twins.some(o => same(o.area, i.area))) return `${i.n} is already on the list for ${i.area}.`;
+  i.sup ||= twins[0]?.sup || 'No supplier'; i.buy ||= twins[0] ? buyOf(twins[0]) : i.unit;
+  if (!perOf(i)) return `${ask(i)} Use a number.`;
+  i.per = perOf(i);
+  for (const t of twins) { if (!same(buyOf(t), i.buy)) t.per = null; t.buy = i.buy; t.sup = i.sup; }
+  if (old) Object.assign(old, i); else list.push({id: nextId(list), ...i});
+};
+// a count typed in the old unit would be wrong in the new one, so it has to be counted again
+const saveList = (list, text) => {
+  const redo = list.filter(i => i.id in S.counts && S.items.some(o => o.id === i.id && !same(o.unit, i.unit)));
+  change(text + (redo.length ? `. Count again, the unit changed: ${redo.map(i => i.n).join(', ')}` : ''), () => { for (const i of redo) delete S.counts[i.id]; if (!Object.keys(S.counts).length) S.start = null; S.items = list; });
+};
+const addList = text => {
+  const list = structuredClone(S.items); let done = 0;
+  for (const [x, line] of text.split('\n').entries()) {
+    if (!line.trim()) continue;
+    const [n, area = '', unit = '', keep = '', sup = '', buy = '', per = ''] = line.split(line.includes('\t') ? '\t' : ',').map(s => s.trim()), par = num(keep);
+    if (!n) return `Line ${x + 1} has no item name.`;
+    if (par === null) return `Line ${x + 1} (${n}): the fourth part should be how many to keep, like 8.`;
+    const i = {n, area: area || 'Everything', unit: unit || 'each', par, sup, buy, per: num(per)}, old = list.find(o => same(o.n, n) && same(o.area, i.area));
+    if (old) { i.sup ||= old.sup; if (!buy && same(old.unit, i.unit)) { i.buy = buyOf(old); i.per ??= old.per; } }
+    const bad = put(list, i, old?.id); if (bad) return `Line ${x + 1} (${n}): ${bad}`;
+    done++;
+  }
+  if (!done) return 'Paste at least one line.';
+  $('textDlg').close(); saveList(list, `${done} items added or updated`);
+};
+const restore = text => {
+  let s; try { s = JSON.parse(text); } catch {}
+  if (!good(s)) return 'That is not a Night count backup. Nothing was changed.';
+  $('textDlg').close(); change('Backup loaded', () => { S = s; });
+};
+const finish = () => change('Count saved', () => {
+  const skip = uncounted();
+  S.nights = [{start: S.start, end: S.last ?? Date.now(), missed: skip.length, skip, rows: nowRows()}, ...S.nights].slice(0, KEEP); S.counts = {}; S.start = null;
+});
+const ACT = {
+  finish() {
+    const miss = uncounted().length;
+    if (!miss) return finish();
+    $('aTitle').textContent = `${miss} not counted`; $('aText').textContent = 'They will be left out of the order and the prep list, and marked as not counted.'; $('askDlg').showModal();
+  },
+  reopen: () => change('Count opened again', () => { const n = S.nights.shift(); S.counts = Object.fromEntries(n.rows.filter(r => S.items.some(i => i.id === r.id && same(i.unit, r.unit))).map(r => [r.id, r.q])); S.start = n.start; S.last = n.end; view = 'count'; }),
+  add: () => openItem(), clear: () => change('Everything cleared', () => { S = {items: [], counts: {}, start: null, nights: []}; view = 'count'; }),
+  sample: () => change('Sample list loaded', () => { S = sample(); }),
+  paste: () => openText('Paste your list', 'One item per line: name, where it is kept, counted by, how many to keep there, supplier. For prep, put Made here as the supplier. If you order it a different way than you count it, add that and how many are in one. Rows copied from a spreadsheet work too. Example: Sausage, Walk-in, lb, 30, Cheese and meat, case, 10', 'Add these', '', addList),
+  backup: b => copy(JSON.stringify(S), b), restore: () => openText('Paste a backup', 'This replaces what is on this phone.', 'Load backup', '', restore)
+};
+
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); });
+$('main').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.d || d.p) {
+    const id = +b.closest('li').dataset.id, q = S.counts[id] ?? 0, p = +d.p;
+    const v = d.d ? Math.max(0, r2(q + +d.d)) : Math.floor(q) + (r2(q % 1) === p ? 0 : p);
+    setCount(id, v); $(`c${id}`).value = v;
+  } else if (d.go) go(d.go);
+  else if (d.act) ACT[d.act](b);
+  else if (d.copy) copy(orderText(d.copy), b);
+  else if (d.sheet) copy(['Item\tWhere\tCount\tUnit\tKeep\tSupplier\tOrdered by\tHow many in one', ...S.nights[d.sheet].rows.map(r => [r.n, r.area, r.q, r.unit, r.par, r.sup, buyOf(r), perOf(r) ?? ''].join('\t'))].join('\n'), b);
+  else if (d.edit) openItem(S.items.find(i => i.id === +d.edit));
+  else if (d.up) change('Moved up', () => { const x = S.items.findIndex(i => i.id === +d.up), it = S.items[x]; let y = x - 1; while (S.items[y].area !== it.area) y--; S.items.splice(x, 1); S.items.splice(y, 0, it); });
+  else if (d.areaup) change('Area moved up', () => { const a = areas(), x = a.indexOf(d.areaup); [a[x - 1], a[x]] = [a[x], a[x - 1]]; S.items = a.flatMap(n => S.items.filter(i => i.area === n)); });
+});
+$('main').addEventListener('input', e => {
+  const id = +e.target.closest('li')?.dataset.id; if (!id) return;
+  const v = e.target.value.trim(), q = num(v);
+  setCount(id, q); if (v && q === null) e.target.closest('li').querySelector('.warn').textContent = 'Numbers only, like 2 or 2.5. Not saved.';
+});
+$('main').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.num input')) { const all = [...document.querySelectorAll('.num input')]; (all[all.indexOf(e.target) + 1] || e.target).focus(); } });
+$('main').addEventListener('focusin', e => { if (e.target.matches('.num input')) e.target.select(); });
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+$('itemDlg').addEventListener('input', fit);
+$('iSave').addEventListener('click', () => {
+  // a blank supplier on a new item means "same as its other spot"
+  const i = {n: val('iName'), area: val('iArea') || 'Everything', unit: val('iUnit') || 'each', par: num(val('iPar')), sup: $('iPrep').checked ? PREP : val('iSup') || (editing ? 'No supplier' : ''), buy: val('iBuy'), per: num(val('iPer'))};
+  const list = structuredClone(S.items), bad = !i.n ? 'What is the item called?' : i.par === null ? 'How many do you keep there? Use a number.' : put(list, i, editing);
+  if (bad) { $('iErr').textContent = bad; return; }
+  $('itemDlg').close(); saveList(list, 'Item saved');
+});
+$('iDel').addEventListener('click', () => { $('itemDlg').close(); change('Item deleted', () => { S.items = S.items.filter(i => i.id !== editing); delete S.counts[editing]; if (!Object.keys(S.counts).length) S.start = null; }); });
+$('tGo').addEventListener('click', () => { $('tErr').textContent = textDone($('tText').value) || ''; });
+$('aGo').addEventListener('click', () => { $('askDlg').close(); finish(); });
+$('undoBtn').addEventListener('click', () => { S = JSON.parse(before); keep(); render(); $('undo').hidden = true; });
+addEventListener('storage', e => { if (e.key === KEY && stored()) { S = stored(); render(); } }); // same phone, second tab
+
+render();
+// open with no signal, and ask the phone not to clear saved counts
+if (isSecureContext) try { navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.storage.persist(); } catch {}
+}
+</script>
+</body>
+</html>

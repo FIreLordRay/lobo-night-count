@@ -1,0 +1,96 @@
+"""Drives index.html in headless Chrome the way a closing shift would. Run: python check_night_count.py"""
+import pathlib, re, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+PAGE = (pathlib.Path(__file__).parent / "index.html").read_text(encoding="utf-8")
+CHROME = next(p for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                          r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe") if pathlib.Path(p).exists())
+HELP = """
+const $=id=>document.getElementById(id), T=()=>$('main').innerText.replace(/\\s+/g,' '), is=(c,m)=>{if(!c)throw Error(m+' | '+T().slice(0,300))};
+const set=(e,v)=>{e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))};
+const row=n=>[...document.querySelectorAll('#main li')].find(l=>l.innerText.includes(n)), box=n=>row(n).querySelector('input');
+const tab=v=>document.querySelector(`[data-v=${v}]`).click(), act=a=>document.querySelector(`#main [data-act=${a}]`).click(), st=()=>$('status').textContent;
+const saved=()=>JSON.parse(localStorage.getItem('night-count'));
+"""
+USE = """
+is(st()==='8 of 19 counted','sample starts part way');
+set(box('Red sauce'),'2'); is(st()==='9 of 19 counted'&&saved().counts[8]===2,'typing saves right away');
+set(box('Red sauce'),''); is(st()==='8 of 19 counted'&&!(8 in saved().counts),'blank means not counted');
+set(box('Red sauce'),'0'); is(saved().counts[8]===0,'zero is a real count');
+set(box('Red sauce'),'2x'); is(row('Red sauce').innerText.includes('Numbers only')&&!(8 in saved().counts),'bad number refused');
+set(box('Red sauce'),'-3'); is(!(8 in saved().counts),'no negatives');
+row('Ketel One').querySelector('[data-d="1"]').click(); row('Ketel One').querySelector('[data-p="0.5"]').click(); is(saved().counts[15]===1.5&&box('Ketel One').value==='1.5','1 full + half bottle');
+row('Ketel One').querySelector('[data-p="0.25"]').click(); is(saved().counts[15]===1.25,'switch to a quarter');
+row('Ketel One').querySelector('[data-p="0.25"]').click(); is(saved().counts[15]===1,'tap again removes it');
+row('Aperol').querySelector('[data-d="-1"]').click(); is(saved().counts[16]===0,'never below zero');
+set(box('Flour'),'70'); is(row('Flour').innerText.includes('A lot more'),'slip of the finger flagged'); set(box('Flour'),'7'); is(!row('Flour').innerText.includes('A lot more'),'flag clears');
+tab('order'); is(row('Shredded mozz').innerText.includes('6 cases')&&row('Shredded mozz').innerText.includes('Line 2 of 4 tubs'),'two spots: 5 cases + 2 tubs at 4 a case = 5.5, so 6'); is(row('Pepperoni').innerText.includes('2 cases'),'4-2.5 rounds up to 2'); is(row('Sausage').innerText.includes('2 cases'),'18 lb short at 10 lb a case');
+is(!row('Cremini mushrooms'),'full items not ordered'); is(T().includes('not counted yet')&&T().includes('High Life'),'uncounted named'); is(!row('High Life'),'uncounted never ordered'); is(!T().includes('Dough')&&!T().includes('Red sauce'),'prep stays off the order');
+tab('prep'); is(row('Dough balls').innerText.includes('16 trays')&&!row('Ricotta')&&T().includes('Red sauce')&&!T().includes('High Life'),'prep list on its own'); tab('order');
+act('finish'); is($('askDlg').open&&$('aTitle').textContent==='8 not counted','warns first'); $('aGo').click();
+is(saved().nights.length===2&&saved().nights[0].rows.length===11&&saved().nights[0].missed===8&&st()==='0 of 19 counted','night saved');
+is(T().includes('From ')&&row('Shredded mozz').innerText.includes('6 cases')&&T().includes('High Life'),'order reads the same after saving');
+$('undoBtn').click(); is(saved().nights.length===1&&st()==='11 of 19 counted','undo save'); act('finish'); $('aGo').click();
+tab('past'); is(document.querySelectorAll('details').length===2,'both nights listed'); document.querySelector('details').open=true; act('reopen'); is(st()==='11 of 19 counted'&&saved().nights.length===1,'open it again');
+tab('items'); act('add'); set($('iName'),'shredded MOZZ'); set($('iArea'),'walk-in'); set($('iPar'),'2'); $('iSave').click(); is($('iErr').textContent.includes('already'),'no duplicate items');
+set($('iName'),'<img src=x onerror=alert(1)>'); set($('iPar'),'abc'); $('iSave').click(); is($('iErr').textContent.includes('number'),'par must be a number'); set($('iPar'),'2'); set($('iUnit'),'box'); $('iSave').click();
+is(row('<img src=x')&&!document.querySelector('#main img'),'typed text stays text');
+tab('count'); set(box('Ricotta'),'5'); is($('undo').hidden,'undo cannot wipe a newer count');
+tab('items'); document.querySelector('[data-areaup=Bar]').click(); tab('count'); is([...document.querySelectorAll('.tape')].map(h=>h.textContent).join().includes('Line,Bar,Dry storage'),'area order: '+[...document.querySelectorAll('.tape')].map(h=>h.textContent)); is(saved().counts[2]===5,'moving keeps counts');
+tab('items'); act('paste'); set($('tText'),'Shredded mozz, Walk-in, case, 10, Cheese and meat\\nLimes, Bar, case, x, Produce'); $('tGo').click(); is($('tErr').textContent.includes('Line 2')&&saved().items[0].par===8,'bad line stops the whole paste');
+set($('tText'),'Shredded mozz, Walk-in, case, 10, Cheese and meat\\n\\nLimes\\tBar\\tcase\\t2\\tProduce'); $('tGo').click(); is(saved().items.length===21&&saved().items.find(i=>i.n==='Shredded mozz').par===10&&saved().items.find(i=>i.n==='Limes').par===2,'commas and spreadsheet rows');
+const all=JSON.stringify(saved()); act('clear'); is(st()==='0 of 0 counted'&&T().includes('list is empty'),'clear'); act('sample'); is(st()==='8 of 19 counted'&&box('Ketel One'),'sample button'); tab('past'); act('restore'); set($('tText'),'junk'); $('tGo').click(); is($('tErr').textContent.includes('not a Night count'),'junk backup refused');
+set($('tText'),all); $('tGo').click(); is(JSON.stringify(saved())===all,'backup comes back exactly');
+tab('count'); for(const i of document.querySelectorAll('.num input')) set(i,'1'); tab('order'); act('finish'); is(!$('askDlg').open&&saved().nights[0].missed===0,'full count saves with no warning');
+"""
+KITCHEN = """
+const add=o=>{tab('items');act('add');for(const k in o) set($(k),o[k]);}, order=()=>{tab('order');return T()}, find=(n,a)=>saved().items.find(i=>i.n===n&&i.area===a);
+tab('items'); act('clear'); add({iName:'Mozz',iArea:'Walk-in',iUnit:'case',iPar:'6',iSup:'Dairy'}); is($('iPerRow').hidden,'no extra question when the units match'); $('iSave').click();
+add({iName:'mozz',iArea:'Line',iUnit:'tub',iPar:'2'}); is(!$('iPerRow').hidden&&$('iPerText').textContent==='How many tubs make one case?','asks for the conversion'); $('iSave').click(); is($('iErr').textContent.includes('tubs make one case'),'cannot skip it');
+set($('iPer'),'0'); $('iSave').click(); is($('itemDlg').open,'zero refused'); set($('iPer'),'4'); $('iSave').click(); is(find('mozz','Line').sup==='Dairy'&&find('mozz','Line').buy==='case','second spot copies supplier and unit');
+tab('count'); set(box('Mozz'),'5'); is(order().includes('mozz (Line)')&&!row('Mozz'),'held back until both spots are counted');
+tab('count'); set(document.querySelectorAll('.num input')[1],'6'); is(order().includes('Nothing to order'),'extra on the line covers the walk-in: 1 short, 1 over');
+tab('count'); set(document.querySelectorAll('.num input')[1],'1'); is(order()&&row('Mozz').innerText.includes('2 cases'),'1 + 0.25 rounds up to 2');
+tab('items'); document.querySelectorAll('[data-edit]')[0].click(); set($('iBuy'),'bag'); set($('iPer'),'2'); $('iSave').click();
+is(row('How many tubs make one bag'),'changing the order unit flags the other spot'); is(order().includes('Left out until you fix')&&!row('Mozz'),'and never guesses');
+tab('items'); [...document.querySelectorAll('[data-edit]')].at(-1).click(); is($('iBuy').value==='bag','shows the new unit'); set($('iPer'),'8'); $('iSave').click(); is(order()&&row('Mozz').innerText.includes('1 bag'),'1/2 + 1/8 = 1 bag');
+tab('items'); document.querySelectorAll('[data-edit]')[0].click(); $('iPrep').click(); is($('iSupRow').hidden,'no supplier for prep'); $('iSave').click(); is(!order().includes('Mozz')&&find('mozz','Line').sup==='Made here','both spots move to prep'); tab('prep'); is(row('Mozz').innerText.includes('1 bag'),'on the prep list');
+tab('items'); document.querySelectorAll('[data-edit]')[0].click(); is($('iPrep').checked,'remembers prep'); $('iPrep').click(); $('iSave').click(); is(find('Mozz','Walk-in').sup==='No supplier'&&find('mozz','Line').sup==='No supplier','can be taken off prep');
+tab('items'); act('paste'); set($('tText'),'Sausage, Walk-in, lb, 30, Meat, case'); $('tGo').click(); is($('tErr').textContent.includes('How many lb make one case'),'paste asks too'); set($('tText'),'Sausage, Walk-in, lb, 30, Meat, case, 10\\nSausage, Line, lb, 5\\nDough, Walk-in, tray, 9, made here'); $('tGo').click(); is($('tErr').textContent.includes('Line 2'),'second spot in a paste needs its own conversion'); set($('tText'),'Sausage, Walk-in, lb, 30, Meat, case, 10\\nSausage, Line, lb, 5, , , 10\\nDough, Walk-in, tray, 9, made here'); $('tGo').click();
+is(find('Sausage','Line').sup==='Meat'&&find('Sausage','Line').per===10,'pasted spots match'); tab('count'); for(const [n,q] of [['Sausage',12],['Dough',4]]) set(box(n),String(q)); set([...document.querySelectorAll('#main li')].filter(l=>l.innerText.includes('Sausage'))[1].querySelector('input'),'3'); is(order()&&row('Sausage').innerText.includes('2 cases'),'(18+2)/10 is exactly 2, not 3');
+act('finish'); if($('askDlg').open) $('aGo').click(); is(row('Sausage').innerText.includes('2 cases'),'same after saving');
+tab('items'); act('paste'); set($('tText'),'Sausage, Walk-in, lb, 40, Meat'); $('tGo').click(); is(find('Sausage','Walk-in').par===40&&find('Sausage','Walk-in').per===10,'updating an amount keeps the conversion');
+tab('items'); act('clear'); act('sample'); tab('items'); document.querySelector('[data-edit="4"]').click(); set($('iUnit'),'case'); set($('iBuy'),'case'); set($('iPar'),'3'); $('iSave').click();
+is(!(4 in saved().counts)&&$('undoText').textContent.includes('Sausage'),'new unit throws out the old count and says so'); tab('count'); is(!row('Sausage').innerText.includes('Last'),'last night in pounds is not shown as cases'); is(saved().counts[1]===3,'other counts untouched');
+tab('items'); document.querySelector('[data-edit="1"]').click(); set($('iPar'),'9'); $('iSave').click(); is(saved().counts[1]===3,'changing only the amount keeps the count');
+"""
+OLD_LIST = "{items:[{id:1,n:'Mozz',area:'Walk-in',unit:'case',par:8,sup:'Dairy'},{id:2,n:'Mozz',area:'Line',unit:'tub',par:4,sup:'Dairy'},{id:3,n:'Dough',area:'Walk-in',unit:'tray',par:9,sup:'Made here'}],counts:{},start:null,nights:[{start:Date.now()-86400000,end:Date.now()-86000000,missed:1,rows:[{id:1,n:'Mozz',area:'Walk-in',unit:'case',par:8,sup:'Dairy',q:5},{id:3,n:'Dough',area:'Walk-in',unit:'tray',par:9,sup:'Made here',q:4}]}]}"
+def store(js): return "localStorage.setItem('night-count'," + js + ");"
+ONE = "{items:[{id:1,n:'Pie',area:'Line',unit:'each',par:4,sup:'Us'}],counts:{1:3},start:Date.now()-3*86400000,last:Date.now()-3*86400000+40*60000,nights:[]}"
+CASES = {
+    "a closing shift": ("", USE),
+    "spots, units and prep": ("", KITCHEN),
+    "saved before this update": (store(f"JSON.stringify({OLD_LIST})"), "tab('order'); is(row('Mozz').innerText.includes('3 cases')&&!T().includes('Dough'),'old night still reads'); tab('prep'); is(row('Dough').innerText.includes('5 trays'),'old Made here items land on prep'); tab('count'); const b=document.querySelectorAll('.num input'); set(b[0],'5'); set(b[2],'1'); tab('order'); is([...document.querySelectorAll('#main li')].map(l=>l.querySelector('.qty').textContent).join()==='3 cases,3 tubs','different units are never added together');"),
+    "phone closed, reopened": (store(f"JSON.stringify({ONE.replace('3*86400000', '600000')})"), "is(st()==='1 of 1 counted'&&box('Pie').value==='3','count is still there');"),
+    "forgot to save 3 nights ago": (store(f"JSON.stringify({ONE})"), "is(T().includes('never saved'),'says so'); act('finish'); tab('past'); is(T().includes('counted in 40 min'),'real time, not 3 days');"),
+    "broken saved data": (store("'{oops'"), "is(st()==='8 of 19 counted','falls back to the sample');"),
+    "no storage allowed": ("Object.defineProperty(window,'localStorage',{get(){throw Error('blocked')}})", "set(box('Red sauce'),'2'); is(st()==='9 of 19 counted','still counts'); tab('order'); is(T().includes('not saving'),'warns it is not saving');"),
+}
+
+def run(case):
+    first, then = CASES[case]
+    html = PAGE.replace("<meta charset", f"<script>{first}</script><meta charset", 1).replace("</body>", f"<script>try{{{HELP}{then};document.title='PASS'}}catch(e){{document.title='FAIL '+e.message}}</script></body>")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+        f = pathlib.Path(t) / "t.html"
+        f.write_text(html, encoding="utf-8")
+        out = subprocess.run([CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={t}/p", "--virtual-time-budget=3000", "--dump-dom", f.as_uri()], capture_output=True, timeout=50).stdout.decode("utf-8", "replace")
+    m = re.search(r"<title>(.*?)</title>", out, re.S)
+    return case, m[1] if m else "FAIL no page"
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    with ThreadPoolExecutor(4) as ex:
+        results = list(ex.map(run, CASES))
+    for r in results:
+        print(*r, sep=": ")
+    sys.exit(any(r != "PASS" for _, r in results))
