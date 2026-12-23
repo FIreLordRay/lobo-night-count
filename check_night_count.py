@@ -65,11 +65,23 @@ is(!(4 in saved().counts)&&$('undoText').textContent.includes('Sausage'),'new un
 tab('items'); document.querySelector('[data-edit="1"]').click(); set($('iPar'),'9'); $('iSave').click(); is(saved().counts[1]===3,'changing only the amount keeps the count');
 """
 OLD_LIST = "{items:[{id:1,n:'Mozz',area:'Walk-in',unit:'case',par:8,sup:'Dairy'},{id:2,n:'Mozz',area:'Line',unit:'tub',par:4,sup:'Dairy'},{id:3,n:'Dough',area:'Walk-in',unit:'tray',par:9,sup:'Made here'}],counts:{},start:null,nights:[{start:Date.now()-86400000,end:Date.now()-86000000,missed:1,rows:[{id:1,n:'Mozz',area:'Walk-in',unit:'case',par:8,sup:'Dairy',q:5},{id:3,n:'Dough',area:'Walk-in',unit:'tray',par:9,sup:'Made here',q:4}]}]}"
+COMING = """
+const btn=(k,v)=>document.querySelector(`[data-${k}${v===undefined?'':`="${v}"`}]`), sup='Cheese and meat';
+tab('order'); btn('ordered',sup).click(); is(!btn('ordered',sup)&&T().includes('ALREADY ORDERED')&&T().includes('6 cases Shredded mozz'),'ordered items leave the order'); is(btn('ordered','Produce'),'other suppliers stay');
+$('undoBtn').click(); is(btn('ordered',sup)&&!T().includes('ALREADY ORDERED'),'undo'); btn('ordered',sup).click();
+tab('count'); set(box('Shredded mozz'),'1'); tab('order'); is(row('Shredded mozz').innerText.includes('2 cases')&&row('Shredded mozz').innerText.includes('6 cases already coming'),'found less later: 7.5 short, 6 coming, 2 more');
+act('finish'); $('aGo').click(); is(T().includes('ALREADY ORDERED')&&!T().includes('Did this come in'),'no question the same night');
+btn('came').click(); is(row('Shredded mozz').innerText.includes('8 cases'),'marked as here: back to the full need'); is(!saved().coming.length,'and cleared');
+"""
+def NEXT(night): return "{items:[{id:1,n:'Mozz',area:'Walk-in',unit:'case',par:8,sup:'Dairy'},{id:2,n:'Milk',area:'Walk-in',unit:'case',par:3,sup:'Dairy'}],counts:{1:3,2:1},start:Date.now(),nights:[],coming:[{sup:'Dairy',night:" + night + ",lines:[{n:'Mozz',q:4,unit:'case'}]}]}"
 def store(js): return "localStorage.setItem('night-count'," + js + ");"
 ONE = "{items:[{id:1,n:'Pie',area:'Line',unit:'each',par:4,sup:'Us'}],counts:{1:3},start:Date.now()-3*86400000,last:Date.now()-3*86400000+40*60000,nights:[]}"
 CASES = {
     "a closing shift": ("", USE),
     "spots, units and prep": ("", KITCHEN),
+    "marking orders": ("", COMING),
+    "asks the next night": (store(f"JSON.stringify({NEXT(chr(39) + 'Mon, Jan 5' + chr(39))})"), "tab('order'); is(T().includes('Did this come in?')&&T().includes('4 cases Mozz')&&!row('Mozz')&&row('Milk').innerText.includes('2 cases'),'holds only what was ordered'); document.querySelector('[data-still]').click(); is(row('Mozz').innerText.includes('1 case')&&row('Mozz').innerText.includes('4 cases already coming')&&!T().includes('Did this'),'5 short, 4 coming, 1 more'); $('undoBtn').click(); document.querySelector('[data-came]').click(); is(row('Mozz').innerText.includes('5 cases'),'it came and was counted, so 5 more'); tab('prep'); is(!T().includes('Did this'),'not on prep');"),
+    "broken order data": (store(f"JSON.stringify(Object.assign({NEXT(chr(39) + 'x' + chr(39))},{{coming:[{{}}]}}))"), "is(st()==='8 of 19 counted','falls back instead of crashing');"),
     "saved before this update": (store(f"JSON.stringify({OLD_LIST})"), "tab('order'); is(row('Mozz').innerText.includes('3 cases')&&!T().includes('Dough'),'old night still reads'); tab('prep'); is(row('Dough').innerText.includes('5 trays'),'old Made here items land on prep'); tab('count'); const b=document.querySelectorAll('.num input'); set(b[0],'5'); set(b[2],'1'); tab('order'); is([...document.querySelectorAll('#main li')].map(l=>l.querySelector('.qty').textContent).join()==='3 cases,3 tubs','different units are never added together');"),
     "phone closed, reopened": (store(f"JSON.stringify({ONE.replace('3*86400000', '600000')})"), "is(st()==='1 of 1 counted'&&box('Pie').value==='3','count is still there');"),
     "forgot to save 3 nights ago": (store(f"JSON.stringify({ONE})"), "is(T().includes('never saved'),'says so'); act('finish'); tab('past'); is(T().includes('counted in 40 min'),'real time, not 3 days');"),

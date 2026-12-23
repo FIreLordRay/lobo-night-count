@@ -105,7 +105,7 @@ const sample = () => {
   return {items: items.map(clean), counts: Object.fromEntries(items.filter(i => i.now !== null).map(i => [i.id, i.now])), start: t - 9 * 60000,
     nights: [{start: t - 86400000 - 58 * 60000, end: t - 86400000, missed: 0, rows: items.map(i => ({...clean(i), q: i.last}))}]};
 };
-const good = s => s && Array.isArray(s.items) && Array.isArray(s.nights) && s.counts && typeof s.counts === 'object' && s.items.every(i => i.id && typeof i.n === 'string' && Number.isFinite(i.par)) && s.nights.every(n => Array.isArray(n.rows) && (!n.skip || Array.isArray(n.skip)));
+const good = s => s && Array.isArray(s.items) && Array.isArray(s.nights) && s.counts && typeof s.counts === 'object' && s.items.every(i => i.id && typeof i.n === 'string' && Number.isFinite(i.par)) && s.nights.every(n => Array.isArray(n.rows) && (!n.skip || Array.isArray(n.skip))) && (!s.coming || (Array.isArray(s.coming) && s.coming.every(o => Array.isArray(o.lines))));
 const KEY = 'night-count', stored = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return good(s) ? s : null; } catch { return null; } };
 let S = stored() || sample(), view = 'count', editing = null, before, timer, unsaved = false, textDone;
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); unsaved = false; } catch { unsaved = true; } };
@@ -121,6 +121,9 @@ const uncounted = () => S.items.filter(i => !(i.id in S.counts));
 const PREP = 'Made here', isPrep = r => same(r.sup, PREP), buyOf = r => r.buy || r.unit;
 const perOf = r => same(r.unit, buyOf(r)) ? 1 : r.per > 0 ? r.per : null, ask = r => `How many ${same(r.unit, 'each') ? '' : many(r.unit) + ' '}make one ${buyOf(r)}?`;
 const key = r => [r.n, r.sup, buyOf(r)].join('|').toLowerCase();
+// orders already placed. On a later night each one is asked about, because a forgotten answer would order too much or too little
+const tonight = () => night(Object.keys(S.counts).length ? S.start : S.nights[0]?.start ?? Date.now());
+const coming = () => S.coming || [], known = o => o.night === tonight() || o.still === tonight();
 // adds up every spot an item is kept in, and holds the item back until all of its spots can be counted
 const toGet = (rows, skip) => {
   const hold = new Set([...skip, ...rows.filter(r => !perOf(r))].map(key)), out = new Map();
@@ -129,7 +132,11 @@ const toGet = (rows, skip) => {
     const o = out.get(k) || {n: r.n, sup: r.sup, unit: buyOf(r), short: 0, spots: []};
     o.short += (r.par - r.q) / perOf(r); o.spots.push(r); out.set(k, o);
   }
-  return [...out.values()].map(o => ({...o, need: Math.ceil(o.short - 1e-9)})).filter(o => o.need > 0);
+  return [...out.values()].map(o => {
+    const due = isPrep(o) ? [] : coming().flatMap(c => c.lines.filter(l => same(l.n, o.n) && same(l.unit, o.unit)).map(l => ({q: l.q, sure: known(c)})));
+    const onWay = due.reduce((t, l) => t + l.q, 0);
+    return {...o, onWay, need: due.every(l => l.sure) ? Math.ceil(o.short - onWay - 1e-9) : 0};
+  }).filter(o => o.need > 0);
 };
 const current = () => Object.keys(S.counts).length ? {live: true, rows: nowRows(), skip: uncounted()} : {rows: S.nights[0]?.rows || [], skip: S.nights[0]?.skip || []};
 const odd = (i, q) => q > 3 && q > 2 * Math.max(i.par, lastOf(i) || 0);
@@ -157,15 +164,18 @@ const setCount = (id, q) => {
 };
 const groups = (rows, key, line) => [...new Set(rows.map(r => r[key]))].map(g => `<h2 class="tape">${esc(g)}</h2><ul>${rows.filter(r => r[key] === g).map(line).join('')}</ul>`).join('');
 const orderText = sup => { const {rows, skip} = current(); return `${same(sup, PREP) ? 'Prep list' : `Order: ${sup}`}\n` + toGet(rows, skip).filter(r => r.sup === sup).map(r => `${amount(r.need, r.unit)} ${r.n}`).join('\n'); };
-const have = r => r.spots.length > 1 ? r.spots.map(x => `${x.area} ${x.q} of ${amount(x.par, x.unit)}`).join('. ') : `Have ${r.spots[0].q}, keep ${amount(r.spots[0].par, r.spots[0].unit)}`;
+const have = r => (r.spots.length > 1 ? r.spots.map(x => `${x.area} ${x.q} of ${amount(x.par, x.unit)}`).join('. ') : `Have ${r.spots[0].q}, keep ${amount(r.spots[0].par, r.spots[0].unit)}`) + (r.onWay ? `. ${amount(r.onWay, r.unit)} already coming` : '');
+const lines = o => o.lines.map(l => `${amount(l.q, l.unit)} ${l.n}`).join(', ');
 const sheet = prep => {
   const {live, rows, skip} = current(), mine = r => isPrep(r) === prep, list = toGet(rows, skip).filter(mine), miss = skip.filter(mine), fix = rows.filter(r => mine(r) && !perOf(r));
-  const it = prep ? 'prep list' : 'order', all = [...rows, ...skip], name = r => all.filter(o => key(o) === key(r)).length > 1 ? `${r.n} (${r.area})` : r.n;
+  const it = prep ? 'prep list' : 'order', all = [...rows, ...skip], orders = prep ? [] : coming().map((o, x) => ({...o, x})), late = orders.filter(o => !known(o)), name = r => all.filter(o => key(o) === key(r)).length > 1 ? `${r.n} (${r.area})` : r.n;
   if (!rows.length) return `<p>Count something first and the ${it} shows up here.</p>`;
   return `<p>${live ? 'From the count you are doing now.' : `From ${night(S.nights[0].start)}.`} This is what ${prep ? 'to make' : 'it takes'} to get back to the amount you keep.</p>` +
     (miss.length ? `<div class="note"><b>${miss.length} not counted${live ? ' yet' : ''}, so not in this ${it}:</b> ${esc(miss.map(name).join(', '))}</div>` : '') +
     (fix.length ? `<div class="note"><b>Left out until you fix them in Items:</b> ${esc(fix.map(r => `${name(r)}. ${ask(r)}`).join(' '))}</div>` : '') +
-    ([...new Set(list.map(r => r.sup))].map(s => `<div class="row"><h2 class="tape">${prep ? 'To make' : esc(s)}</h2><button data-copy="${esc(s)}">Copy</button></div><ul>${list.filter(r => r.sup === s).map(r => `<li><div><b>${esc(r.n)}</b><small>${esc(have(r))}</small></div><span class="qty">${esc(amount(r.need, r.unit))}</span></li>`).join('')}</ul>`).join('') || `<h2>Nothing to ${prep ? 'make' : 'order'}${miss.length || fix.length ? ' yet' : ''}</h2>`) +
+    late.map(o => `<div class="note"><p><b>Did this come in?</b> ${esc(o.sup)}, ordered ${esc(o.night)}: ${esc(lines(o))}. It stays off this order until you answer.</p><button class="go" data-came="${o.x}">Yes, it came</button> <button data-still="${o.x}">Still coming</button></div>`).join('') +
+    ([...new Set(list.map(r => r.sup))].map(s => `<div class="row"><h2 class="tape">${prep ? 'To make' : esc(s)}</h2><button data-copy="${esc(s)}">${canSend ? 'Send' : 'Copy'}</button></div><ul>${list.filter(r => r.sup === s).map(r => `<li><div><b>${esc(r.n)}</b><small>${esc(have(r))}</small></div><span class="qty">${esc(amount(r.need, r.unit))}</span></li>`).join('')}</ul>${prep ? '' : `<p style="margin-top:10px"><button data-ordered="${esc(s)}">Mark as ordered</button></p>`}`).join('') || `<h2>Nothing ${orders.length ? 'else ' : ''}to ${prep ? 'make' : 'order'}${miss.length || fix.length || late.length ? ' yet' : ''}</h2>`) +
+    (orders.length > late.length ? `<h2 class="tape">Already ordered</h2><ul>${orders.filter(known).map(o => `<li><div><b>${esc(o.sup)}</b><small>Ordered ${esc(o.night)}: ${esc(lines(o))}</small></div><button data-came="${o.x}">It came</button></li>`).join('')}</ul>` : '') +
     (live ? '<p style="margin-top:22px"><button class="go" data-act="finish">Save tonight\'s count</button></p>' : '');
 };
 
@@ -195,6 +205,9 @@ const render = () => {
 const go = v => { view = v; render(); scrollTo(0, 0); };
 
 const openText = (title, hint, button, value, done) => { $('tTitle').textContent = title; $('tHint').textContent = hint; $('tGo').textContent = button; $('tText').value = value; $('tErr').textContent = ''; textDone = done; $('textDlg').showModal(); };
+// phones open their share sheet, so an order can go straight into a text
+const canSend = matchMedia('(pointer: coarse)').matches && !!navigator.share;
+const send = async (text, b) => { try { await navigator.share({text}); } catch (e) { if (e.name !== 'AbortError') copy(text, b); } };
 const copy = async (text, b) => {
   try { await navigator.clipboard.writeText(text); const t = b.textContent; b.textContent = 'Copied'; setTimeout(() => b.textContent = t, 1500); }
   catch { openText('Copy this', 'Your phone blocked the copy button. Press and hold the text to copy it.', 'Select all', text, () => { $('tText').select(); return 'Selected. Now copy it.'; }); }
@@ -274,7 +287,10 @@ $('main').addEventListener('click', e => {
     setCount(id, v); $(`c${id}`).value = v;
   } else if (d.go) go(d.go);
   else if (d.act) ACT[d.act](b);
-  else if (d.copy) copy(orderText(d.copy), b);
+  else if (d.copy) (canSend ? send : copy)(orderText(d.copy), b);
+  else if (d.ordered) change(`${d.ordered} marked as ordered`, () => { const {rows, skip} = current(); S.coming = [...coming(), {sup: d.ordered, night: tonight(), lines: toGet(rows, skip).filter(r => r.sup === d.ordered).map(r => ({n: r.n, q: r.need, unit: r.unit}))}]; });
+  else if (d.came) change('Marked as here', () => { S.coming.splice(+d.came, 1); });
+  else if (d.still) change('Still coming, so it will not be ordered again', () => { S.coming[+d.still].still = tonight(); });
   else if (d.sheet) copy(['Item\tWhere\tCount\tUnit\tKeep\tSupplier\tOrdered by\tHow many in one', ...S.nights[d.sheet].rows.map(r => [r.n, r.area, r.q, r.unit, r.par, r.sup, buyOf(r), perOf(r) ?? ''].join('\t'))].join('\n'), b);
   else if (d.edit) openItem(S.items.find(i => i.id === +d.edit));
   else if (d.up) change('Moved up', () => { const x = S.items.findIndex(i => i.id === +d.up), it = S.items[x]; let y = x - 1; while (S.items[y].area !== it.area) y--; S.items.splice(x, 1); S.items.splice(y, 0, it); });
